@@ -310,19 +310,20 @@ const PO=()=>({debug:0,config:ICE}),errT=e=>(e&&(e.type||e.message))||'unbekannt
 function netStop(){if(NET.peer)try{NET.peer.destroy()}catch(e){}NET.peer=null;NET.conns=[];NET.conn=null;NET.mode='solo';NET.wait=0;NET.id='me';for(const id of[...RP.keys()])drop(id,1)}
 function startSolo(){prof();netStop();if(!cars.length)initWorld(P.s);spawnMe(P.s)}
 function mkCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[Math.random()*A.length|0];return s}
-function startHost(){prof();if(!window.Peer)return msg('Multiplayer konnte nicht geladen werden (kein Internet oder Schulnetz blockt es).');netStop();msg('Raum wird erstellt …');
+function needPeer(f){if(window.Peer)return 0;msg('Lade Multiplayer-Bibliothek …');const sc2=document.createElement('script');sc2.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';sc2.onload=()=>{if(window.Peer)f();else msg('Multiplayer-Bibliothek fehlt (PeerJS nicht geladen).')};sc2.onerror=()=>msg('Multiplayer-Bibliothek blockiert: unpkg.com und jsdelivr.net nicht erreichbar.');document.head.appendChild(sc2);return 1}
+function startHost(){prof();if(needPeer(startHost))return;netStop();msg('Raum wird erstellt …');
 const code=mkCode(),peer=new Peer('hw6-autobahn-'+code,PO());NET.peer=peer;
-peer.on('open',id=>{NET.mode='host';NET.id=id;NET.code=code;if(!cars.length)initWorld(P.s);spawnMe(P.s);toast('Raum '+code+' – Code weitergeben!')});
-peer.on('connection',cn=>{cn.on('open',()=>NET.conns.push(cn));cn.on('data',d=>{if(d&&d.t=='p'){d.id=cn.peer;upd(d)}});
+peer.on('open',id=>{NET.mode='host';NET.id=id;NET.code=code;msg('Raum '+code+' offen');if(!cars.length)initWorld(P.s);spawnMe(P.s);toast('Raum '+code+' – Code weitergeben!')});
+peer.on('connection',cn=>{toast('Spieler verbindet …');cn.on('open',()=>{NET.conns.push(cn);toast('Spieler verbunden')});cn.on('data',d=>{if(d&&d.t=='p'){d.id=cn.peer;upd(d)}});
 const bye=()=>{NET.conns=NET.conns.filter(x=>x!==cn);drop(cn.peer)};cn.on('close',bye);cn.on('error',bye)});
 peer.on('error',e=>{if(e.type=='unavailable-id'&&NET.mode!='host'){peer.destroy();startHost()}else msg('Netzwerkfehler (Host): '+errT(e))});
 peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
 function startJoin(code){prof();code=String(code||'').toUpperCase().trim();if(code.length!=4)return msg('Der Code hat 4 Zeichen.');
-if(!window.Peer)return msg('Multiplayer konnte nicht geladen werden (kein Internet oder Schulnetz blockt es).');netStop();msg('Verbinde mit '+code+' …');
+if(needPeer(()=>startJoin(code)))return;netStop();msg('Verbinde mit Signalserver …');
 const peer=new Peer(PO());NET.peer=peer;
-peer.on('open',id=>{NET.id=id;const cn=peer.connect('hw6-autobahn-'+code,{serialization:'json'});NET.conn=cn;
+peer.on('open',id=>{NET.id=id;msg('Signalserver ok – verbinde mit Raum '+code+' …');const cn=peer.connect('hw6-autobahn-'+code,{serialization:'json'});NET.conn=cn;
 const to=setTimeout(()=>{if(NET.mode!='client')msg('Keine Antwort – Code richtig? Manche WLANs/Mobilnetze blocken WebRTC, dann anderes Netz probieren.')},20000);
-try{const pc=cn.peerConnection;if(pc)pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState=='failed'&&NET.mode!='client'){clearTimeout(to);msg('Verbindung fehlgeschlagen (Firewall/NAT). Anderes Netz oder Hotspot probieren.')}}}catch(e){}
+try{const pc=cn.peerConnection;if(pc)pc.oniceconnectionstatechange=()=>{if(NET.mode!='client')msg('Verbindung: '+pc.iceConnectionState+' …');if(pc.iceConnectionState=='failed'&&NET.mode!='client'){clearTimeout(to);msg('Verbindung fehlgeschlagen (Firewall/NAT). Anderes Netz oder Hotspot probieren.')}}}catch(e){}
 cn.on('open',()=>{clearTimeout(to);NET.mode='client';NET.code=code;NET.wait=1;clearCars();msg('Verbunden – lade Verkehr …')});
 cn.on('data',d=>{if(d&&d.t=='w')onWorld(d)});cn.on('close',hostGone);cn.on('error',e=>{if(NET.mode!='client')msg('Verbindungsfehler: '+errT(e));hostGone()})});
 peer.on('error',e=>msg(e.type=='peer-unavailable'?'Raum '+code+' nicht gefunden (Host muss zuerst "Raum erstellen" gedrückt haben und online sein).':'Netzwerkfehler: '+errT(e)))}

@@ -304,24 +304,28 @@ function msg(x){const e=$('#msg');if(e&&$('#ov').style.display!='none')e.textCon
 // =====================  MULTIPLAYER (PeerJS, Raumcode)  =====================
 const NET={mode:'solo',peer:null,conns:[],conn:null,id:'me',code:'',sendT:0,wait:0},RP=new Map(),CM=new Map();let NID=0;
 const f2=x=>Math.round(x*100)/100,f3=x=>Math.round(x*1000)/1000;
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},{urls:'stun:openrelay.metered.ca:80'},
+{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],iceCandidatePoolSize:4};
+const PO=()=>({debug:0,config:ICE}),errT=e=>(e&&(e.type||e.message))||'unbekannt';
 function netStop(){if(NET.peer)try{NET.peer.destroy()}catch(e){}NET.peer=null;NET.conns=[];NET.conn=null;NET.mode='solo';NET.wait=0;NET.id='me';for(const id of[...RP.keys()])drop(id,1)}
 function startSolo(){prof();netStop();if(!cars.length)initWorld(P.s);spawnMe(P.s)}
 function mkCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=A[Math.random()*A.length|0];return s}
 function startHost(){prof();if(!window.Peer)return msg('Multiplayer konnte nicht geladen werden (kein Internet oder Schulnetz blockt es).');netStop();msg('Raum wird erstellt …');
-const code=mkCode(),peer=new Peer('hw6-autobahn-'+code,{debug:0});NET.peer=peer;
+const code=mkCode(),peer=new Peer('hw6-autobahn-'+code,PO());NET.peer=peer;
 peer.on('open',id=>{NET.mode='host';NET.id=id;NET.code=code;if(!cars.length)initWorld(P.s);spawnMe(P.s);toast('Raum '+code+' – Code weitergeben!')});
 peer.on('connection',cn=>{cn.on('open',()=>NET.conns.push(cn));cn.on('data',d=>{if(d&&d.t=='p'){d.id=cn.peer;upd(d)}});
 const bye=()=>{NET.conns=NET.conns.filter(x=>x!==cn);drop(cn.peer)};cn.on('close',bye);cn.on('error',bye)});
-peer.on('error',e=>{if(e.type=='unavailable-id'&&NET.mode!='host'){peer.destroy();startHost()}else msg('Netzwerkfehler: '+e.type)});
+peer.on('error',e=>{if(e.type=='unavailable-id'&&NET.mode!='host'){peer.destroy();startHost()}else msg('Netzwerkfehler (Host): '+errT(e))});
 peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
 function startJoin(code){prof();code=String(code||'').toUpperCase().trim();if(code.length!=4)return msg('Der Code hat 4 Zeichen.');
 if(!window.Peer)return msg('Multiplayer konnte nicht geladen werden (kein Internet oder Schulnetz blockt es).');netStop();msg('Verbinde mit '+code+' …');
-const peer=new Peer({debug:0});NET.peer=peer;
+const peer=new Peer(PO());NET.peer=peer;
 peer.on('open',id=>{NET.id=id;const cn=peer.connect('hw6-autobahn-'+code,{serialization:'json'});NET.conn=cn;
-const to=setTimeout(()=>{if(NET.mode!='client')msg('Keine Antwort – Code richtig? Manche Schul-WLANs blocken WebRTC, dann Handy-Hotspot probieren.')},10000);
+const to=setTimeout(()=>{if(NET.mode!='client')msg('Keine Antwort – Code richtig? Manche WLANs/Mobilnetze blocken WebRTC, dann anderes Netz probieren.')},20000);
+try{const pc=cn.peerConnection;if(pc)pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState=='failed'&&NET.mode!='client'){clearTimeout(to);msg('Verbindung fehlgeschlagen (Firewall/NAT). Anderes Netz oder Hotspot probieren.')}}}catch(e){}
 cn.on('open',()=>{clearTimeout(to);NET.mode='client';NET.code=code;NET.wait=1;clearCars();msg('Verbunden – lade Verkehr …')});
-cn.on('data',d=>{if(d&&d.t=='w')onWorld(d)});cn.on('close',hostGone);cn.on('error',hostGone)});
-peer.on('error',e=>msg(e.type=='peer-unavailable'?'Raum '+code+' nicht gefunden.':'Netzwerkfehler: '+e.type))}
+cn.on('data',d=>{if(d&&d.t=='w')onWorld(d)});cn.on('close',hostGone);cn.on('error',e=>{if(NET.mode!='client')msg('Verbindungsfehler: '+errT(e));hostGone()})});
+peer.on('error',e=>msg(e.type=='peer-unavailable'?'Raum '+code+' nicht gefunden (Host muss zuerst "Raum erstellen" gedrückt haben und online sein).':'Netzwerkfehler: '+errT(e)))}
 function hostGone(){if(NET.mode!='client')return;NET.mode='solo';NET.conn=null;for(const id of[...RP.keys()])drop(id,1);
 for(const c of cars){c.vd=c.v;c.cool=rn(3,8)}toast('Host ist weg – du fährst solo weiter');if(NET.wait){NET.wait=0;if(!cars.length)initWorld(P.s);spawnMe(P.s)}}
 function myState(){const g=ME.g;return{id:NET.id,n:myName,c:myCol,k:myCar,s:f2(P.s),d:f2(P.d),v:f2(P.v),ps:f3(P.psi),l:f3(P.lean),sm:f2(P.sm),cr:st=='run'?0:1,gh:P.ghost>0?1:0,hn,
